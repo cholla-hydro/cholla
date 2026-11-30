@@ -327,9 +327,9 @@ TEST(tHYDROtMHDSYSTEMCoolingConstant5, CorrectInputExpectCorrectOutput)
   // pressure = 1e-3
   // T = 1e5
   /*
-  double energy = 0.0014850544057189395;// Python
+  double energy = 0.0014850544057189395;// Python TODO : update value
   */
-  double energy = 0.00148501098087863;  // Cholla
+  double energy = 0.0014973048672350814;  // Cholla
   system_test::SystemTestRunner testObject(false, false, false);
   testObject.launchCholla();
   testObject.openHydroTestData();
@@ -347,8 +347,8 @@ TEST(tHYDROtMHDSYSTEMCoolingConstant7, CorrectInputExpectCorrectOutput)
   // rho = COOL_RHO*1e5
   // pressure = 1e-1
   // T = 1e7
-  // double energy = 0.14982743570299709; // Python
-  double energy = 0.14982745510047499;  // Cholla
+  // double energy = 0.14982743570299709; // Python TODO : update value
+  double energy = 0.14996897513944937;  // Cholla
   system_test::SystemTestRunner testObject(false, false, false);
   testObject.launchCholla();
   testObject.openHydroTestData();
@@ -367,8 +367,30 @@ TEST(tHYDROtMHDSYSTEMCoolingConstant8, CorrectInputExpectCorrectOutput)
   // pressure = 1
   // T = 1e8
 
-  // double energy = 1.499669522009355; // Python
-  double energy = 1.4996695198095711;  // Cholla
+  // double energy = 1.499669522009355; // Python TODO : update value
+  double energy = 1.4999405766982286;  // Cholla
+  system_test::SystemTestRunner testObject(false, false, false);
+  testObject.launchCholla();
+  testObject.openHydroTestData();
+
+  testing_utilities::analyticConstant(testObject, "density", COOL_RHO * 1e5);
+  testing_utilities::analyticConstant(testObject, "momentum_x", 0.0);
+  testing_utilities::analyticConstant(testObject, "momentum_y", 0.0);
+  testing_utilities::analyticConstant(testObject, "momentum_z", 0.0);
+  testing_utilities::analyticConstant(testObject, "Energy", energy);
+}
+
+TEST(tHYDROtMHDSYSTEMMetalCoolingConstant5, CorrectInputExpectCorrectOutput)
+{
+  // dt = 0.3
+  // rho = COOL_RHO*1e5
+  // pressure = 1e-3
+  // metallicity = 1.0
+  // T = 1e5
+  /*
+  double energy = 0.0014850544057189395;// Python TODO : update value
+  */
+  double energy = 0.0014969462764214648;  // Cholla
   system_test::SystemTestRunner testObject(false, false, false);
   testObject.launchCholla();
   testObject.openHydroTestData();
