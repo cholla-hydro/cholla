@@ -2,20 +2,34 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import pathlib
+import shutil
 import sys
 
 import pytest
 
-from utils import AnswerTestSpec, ChollaSpec, SimTester, test_name_to_basename
+from utils import AnswerTestConf, ChollaSpec, SimTester, test_name_to_basename
 
 
-_ANSWER_TEST_SPEC_KEY = pytest.StashKey[AnswerTestSpec]()
+@dataclasses.dataclass(frozen=True)
+class PartialAnswerTestConf:
+    generate_answers: bool
+    base_answer_dir: pathlib.Path | None
+
+
+@dataclasses.dataclass
+class SimRunConf:
+    reuse_sim: bool
+    basesimrundir: pathlib.Path
+
+
+_PARTIAL_ANSWER_TEST_SPEC_KEY = pytest.StashKey[PartialAnswerTestConf]()
 _CHOLLA_SPEC_KEY = pytest.StashKey[ChollaSpec]()
+_SIM_RUN_CONF = pytest.StashKey[SimRunConf]()
 
-
-_BUILD_PRESET_CHOICES = ("hydro", "mhd", "cosmology", "gravity")
+_BUILD_PRESET_CHOICES = ("hydro", "mhd", "cosmology", "gravity", "particles")
 _KNOWN_BUILD_PRESETS = set(f"bpreset_{e}" for e in _BUILD_PRESET_CHOICES)
 
 
@@ -46,6 +60,20 @@ def pytest_addoption(parser):
         choices=("PCM", "PLMC", "PLMP", "PPMC", "PPMP"),
         default=None,
         help="the reconstruction strategy hardcoded in the cholla binary",
+    )
+
+    # configure SimRunConf
+    parser.addoption(
+        "--reuse-sim",
+        action="store_true",
+        help="when specified, we reuse the simulation run from a previous",
+    )
+
+    parser.addoption(
+        "--basesimrundir",
+        default=None,
+        type=pathlib.Path,
+        help="base directory where we will run the simulations and store outputs",
     )
 
     parser.addoption(
@@ -90,15 +118,29 @@ def pytest_configure(config):
         raise pytest.UsageError("--build-preset is missing")
     elif config.getoption("reconstruct_kind") is None:
         raise pytest.UsageError("--reconstruct-kind is missing")
+    build_preset = config.getoption("build_preset")
 
-    config.stash[_CHOLLA_SPEC_KEY] = ChollaSpec(
-        launcher=config.getoption("launcher"),
-        cholla_bin=config.getoption("cholla_bin"),
-        build_preset=config.getoption("build_preset"),
-        reconstruct_kind=config.getoption("reconstruct_kind"),
+    try:
+        config.stash[_CHOLLA_SPEC_KEY] = ChollaSpec(
+            launcher=config.getoption("launcher"),
+            cholla_bin=config.getoption("cholla_bin"),
+            build_preset=build_preset,
+            reconstruct_kind=config.getoption("reconstruct_kind"),
+        )
+    except ValueError as err:
+        raise pytest.UsageError(*err.args)
+
+    # assemble SimRunConf
+    # -------------------
+    basesimrundir = config.getoption("--basesimrundir")
+    if basesimrundir is None:
+        basesimrundir = pathlib.Path(f"./test-work-dir-{build_preset}")
+    basesimrundir.mkdir(exist_ok=True)
+    config.stash[_SIM_RUN_CONF] = SimRunConf(
+        reuse_sim=config.getoption("--reuse-sim"), basesimrundir=basesimrundir
     )
 
-    # assemble AnswerTestSpec
+    # assemble AnswerTestConf
     # -----------------------
     if config.getoption("--answer-store"):
         raise pytest.UsageError("--answer-store option isn't fully enabled yet!")
@@ -118,42 +160,62 @@ def pytest_configure(config):
             os.makedirs(answer_dir, exist_ok=True)
         answer_dir = pathlib.Path(answer_dir)
 
-    config.stash[_ANSWER_TEST_SPEC_KEY] = AnswerTestSpec(
-        generate_answers=generate_answers, answer_dir=answer_dir
+    config.stash[_PARTIAL_ANSWER_TEST_SPEC_KEY] = PartialAnswerTestConf(
+        generate_answers=False, base_answer_dir=answer_dir
     )
 
 
 # hook for printing information at the top of the test report
 def pytest_report_header(config):
+    basesimrundir = str(config.stash[_SIM_RUN_CONF].basesimrundir)
     return [
         f"cholla-bin: {config.getoption('cholla_bin')}",
-        f"launcher: {config.getoption('launcher')}",
+        f"launcher: '{config.getoption('launcher')}'",
         f"answer-dir: {config.getoption('--answer-dir')}",
+        f"basesimrundir: {basesimrundir}",
     ]
+
+
+def _coerce_test_name_to_filename(node: pytest.Node) -> str:
+    # coerce test name to a format valid for filenames (e.g. without '/' symbols)
+    unsanitized = f"{node.module.__name__}.{node.name}"
+    return test_name_to_basename(unsanitized)
 
 
 @pytest.fixture
 def simtester(request: pytest.FixtureRequest) -> SimTester:
-    # todo: make root configurable (can we use tmp_path_factory?)
-    root = pathlib.Path.cwd() / "test-work-dir"
-    root.mkdir(exist_ok=True)
+    sim_run_conf = request.config.stash[_SIM_RUN_CONF]
+    root = sim_run_conf.basesimrundir
 
     # get test_dir: it contains all simulation-related artifacts for current test
-    test_name = request.node.name
-    test_dir = root / test_name_to_basename(test_name)
+    test_dir = root / _coerce_test_name_to_filename(request.node)
+    reuse_existing = sim_run_conf.reuse_sim
+    test_dir_exists = test_dir.exists()
+    if test_dir_exists and (not reuse_existing):
+        shutil.rmtree(test_dir)
+    elif reuse_existing and not test_dir_exists:
+        reuse_existing = False
     test_dir.mkdir(exist_ok=True)
 
-    return SimTester(test_dir=test_dir, sim_spec=request.config.stash[_CHOLLA_SPEC_KEY])
+    return SimTester(
+        test_dir=test_dir,
+        sim_spec=request.config.stash[_CHOLLA_SPEC_KEY],
+        reuse_existing=reuse_existing,
+    )
 
 
-@pytest.fixture(scope="session")
-def answertestspec(request: pytest.FixtureRequest) -> SimTester:
+@pytest.fixture
+def answertestconf(request: pytest.FixtureRequest) -> AnswerTestConf:
     # todo: most answer-testing logic should be performed within a pytest_runtest_call
-    #       hook function
-    obj = request.config.stash[_ANSWER_TEST_SPEC_KEY]
-    if obj.answer_dir is None:
+    #       hook function (like what pytest-mpl does)
+    obj = request.config.stash[_PARTIAL_ANSWER_TEST_SPEC_KEY]
+    if obj.base_answer_dir is None:
         pytest.skip("no --answer-dir option specified")
-    return obj
+    return AnswerTestConf(
+        generate_answers=obj.generate_answers,
+        base_answer_dir=obj.base_answer_dir,
+        cur_test_name=_coerce_test_name_to_filename(request.node),
+    )
 
 
 def pytest_runtest_setup(item):
@@ -165,4 +227,5 @@ def pytest_runtest_setup(item):
         "bpreset_" + item.config.stash[_CHOLLA_SPEC_KEY].props["build_preset"]
     )
     if supported_build_preset and build_preset not in supported_build_preset:
-        pytest.skip(f"cannot run for build preset: {build_preset}")
+        tmp = ", ".join(f"'{e[8:]}'" for e in supported_build_preset)
+        pytest.skip(f"test requires build-preset in [{tmp}]")

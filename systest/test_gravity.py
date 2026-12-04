@@ -2,10 +2,11 @@ import os
 import pathlib
 
 from utils import (
-    AnswerTestSpec,
+    AnswerTestConf,
     SimTester,
     ClassicAbsErrReqs,
     perform_answer_test,
+    SnapSpec,
 )
 
 import pytest
@@ -16,12 +17,12 @@ _ROOT = _TMP / "src" / "system_tests" / "input_files"
 
 
 @pytest.mark.bpreset_gravity
-def test_system_collapse(simtester: SimTester, answertestspec: AnswerTestSpec):
+def test_system_collapse(simtester: SimTester, answertestconf: AnswerTestConf):
     legacy_name = "tGRAVITYSYSTEMSphericalCollapse_CorrectInputExpectCorrectOutput"
     rslt = simtester.exec_single_sim(nproc=1, param_file=_ROOT / f"{legacy_name}.txt")
     perform_answer_test(
-        actual_path=rslt.path / "1" / "1.h5.0",
-        ref_path=answertestspec.answer_dir / f"{legacy_name}.h5",
-        expected_step_count=None,
+        SnapSpec.Field(rslt.path, 1),
         err_spec=ClassicAbsErrReqs(),
+        answertestconf=answertestconf,
+        legacy_cpp_name=legacy_name,
     )

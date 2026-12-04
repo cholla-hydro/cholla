@@ -7,11 +7,13 @@ import pytest
 
 from utils import (
     SimTester,
+    AnswerTestConf,
     assert_expected_uniform_vals,
     converge_error_test,
     ClassicAbsErrReqs,
     ErrVecReqs,
     perform_answer_test,
+    SnapSpec,
 )
 
 # TODO: come up with a better solution (for this stuff)
@@ -26,7 +28,7 @@ def _legacy_fname(prefix: str) -> pathlib.Path:
 # @pytest.mark.bpreset_mhd
 @pytest.mark.bpreset_hydro
 @pytest.mark.parametrize("nproc", [1, 2, 4])
-def test_sod3d(simtester, answertestspec, nproc):
+def test_sod3d(simtester: SimTester, answertestconf: AnswerTestConf, nproc):
     _LEGACY_TEST_NAME = (
         "tHYDROtMHDSYSTEMSodShockTubeParameterizedMpi_CorrectInputExpectCorrectOutput"
     )
@@ -49,15 +51,16 @@ def test_sod3d(simtester, answertestspec, nproc):
     )
 
     perform_answer_test(
-        actual_path=rslt.path / "1" / "1.h5.0",
-        ref_path=answertestspec.answer_dir / (_LEGACY_TEST_NAME + ".h5"),
+        SnapSpec.Field(rslt.path, 1),
         expected_step_count=None,
         err_spec=err_spec,
+        answertestconf=answertestconf,
+        legacy_cpp_name=_LEGACY_TEST_NAME,
     )
 
 
 @pytest.mark.bpreset_hydro
-def test_sod1d(simtester, answertestspec):
+def test_sod1d(simtester, answertestconf):
     _LEGACY_TEST_NAME = (
         "tHYDROSYSTEMSodShockTube_OneDimensionalCorrectInputExpectCorrectOutput"
     )
@@ -66,15 +69,16 @@ def test_sod1d(simtester, answertestspec):
     )
 
     perform_answer_test(
-        actual_path=rslt.path / "1" / "1.h5.0",
-        ref_path=answertestspec.answer_dir / (_LEGACY_TEST_NAME + ".h5"),
+        SnapSpec.Field(rslt.path, 1),
         expected_step_count=None,
         err_spec=ClassicAbsErrReqs(),
+        answertestconf=answertestconf,
+        legacy_cpp_name=_LEGACY_TEST_NAME,
     )
 
 
 @pytest.mark.bpreset_hydro
-def test_sod2d(simtester, answertestspec):
+def test_sod2d(simtester: SimTester, answertestconf: AnswerTestConf):
     _LEGACY_TEST_NAME = (
         "tHYDROSYSTEMSodShockTube_TwoDimensionalCorrectInputExpectCorrectOutput"
     )
@@ -83,10 +87,11 @@ def test_sod2d(simtester, answertestspec):
     )
 
     perform_answer_test(
-        actual_path=rslt.path / "1" / "1.h5.0",
-        ref_path=answertestspec.answer_dir / (_LEGACY_TEST_NAME + ".h5"),
+        SnapSpec.Field(rslt.path, 1),
         expected_step_count=None,
         err_spec=ClassicAbsErrReqs(),
+        answertestconf=answertestconf,
+        legacy_cpp_name=_LEGACY_TEST_NAME,
     )
 
 
@@ -108,6 +113,7 @@ def test_simple(simtester: SimTester):
             "momentum_z": 0.0,
             "Energy": 1.5e-5,
         },
+        ignore_fields={"magnetic_x", "magnetic_y", "magnetic_z"},
     )
 
 
@@ -352,15 +358,16 @@ def test_contact_wave(simtester: SimTester):
 
 
 @pytest.mark.bpreset_hydro
-def test_kh(simtester, answertestspec):
+def test_kh(simtester: SimTester, answertestconf: AnswerTestConf):
     _LEGACY_TEST_NAME = "tHYDROSYSTEMKhDiscontinuous_CorrectInputExpectCorrectOutput"
     rslt = simtester.exec_single_sim(
         nproc=1, param_file=_ROOT / (_LEGACY_TEST_NAME + ".txt")
     )
 
     perform_answer_test(
-        actual_path=rslt.path / "1" / "1.h5.0",
-        ref_path=answertestspec.answer_dir / (_LEGACY_TEST_NAME + ".h5"),
+        SnapSpec.Field(rslt.path, 1),
         expected_step_count=None,
         err_spec=ClassicAbsErrReqs(),
+        answertestconf=answertestconf,
+        legacy_cpp_name=_LEGACY_TEST_NAME,
     )

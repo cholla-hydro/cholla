@@ -43,6 +43,7 @@ def test_cool5(simtester: SimTester):
             "momentum_z": 0.0,
             "Energy": 0.00148501098087863,
         },
+        ignore_fields={"magnetic_x", "magnetic_y", "magnetic_z"},
     )
 
 
@@ -73,6 +74,7 @@ def test_cool7(simtester: SimTester):
             "momentum_z": 0.0,
             "Energy": 0.14982745510047499,
         },
+        ignore_fields={"magnetic_x", "magnetic_y", "magnetic_z"},
     )
 
 
@@ -103,4 +105,5 @@ def test_cool8(simtester: SimTester):
             "momentum_z": 0.0,
             "Energy": 1.4996695198095711,
         },
+        ignore_fields={"magnetic_x", "magnetic_y", "magnetic_z"},
     )

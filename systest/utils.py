@@ -1,5 +1,7 @@
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Collection, Container, Iterator, Mapping, Sequence
+from collections import ChainMap
 import dataclasses
+import json
 import math
 import os
 import pathlib
@@ -9,16 +11,23 @@ import subprocess
 from types import MappingProxyType
 import time
 
+import utils_load
+from utils_load import DsetKind
+
 import cholla_utils
-import h5py
 import numpy as np
 import pytest
 
+_CHOLLA_ROOTDIR = pathlib.Path(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
+
 
 @dataclasses.dataclass(frozen=True)
-class AnswerTestSpec:
+class AnswerTestConf:
     generate_answers: bool
-    answer_dir: pathlib.Path | None
+    base_answer_dir: pathlib.Path
+    cur_test_name: str
 
 
 class ChollaSpec:
@@ -48,13 +57,17 @@ class ChollaSpec:
         for i, elem in enumerate(launcher[1:], start=1):
             try:
                 elem.format(nproc=2)
+            except ValueError:
+                raise ValueError(
+                    f"launcher cmd component `{elem}` is invalid"
+                ) from None
             except KeyError:
                 raise ValueError(
                     f"launcher cmd component `{elem}` is invalid"
                 ) from None
             self._common_args.append(elem)
         if not os.path.isfile(cholla_bin):
-            raise ValueError(f"{cholla_bin} is not a valid path")
+            raise ValueError(f"file not found at cholla_bin path:{cholla_bin}")
         self._common_args.append(os.path.abspath(cholla_bin))
         self.props = MappingProxyType(
             {"build_preset": build_preset, "reconstruct_kind": reconstruct_kind}
@@ -141,7 +154,7 @@ class SimTester:
     def __init__(
         self, test_dir: pathlib.Path, sim_spec: ChollaSpec, reuse_existing: bool = False
     ):
-        self._test_dir = test_dir
+        self._test_dir = test_dir.absolute()
         self._sim_spec = sim_spec
         self._sim_confs = {}
         self._already_executed = False
@@ -166,6 +179,9 @@ class SimTester:
         timeout: float | None = None,
     ):
         """Adds a new simulation configuration"""
+        if name.endswith(".json") or name.endswith(".log"):
+            raise ValueError("invalid name")
+
         # Future Additions:
         # - add a kwarg to make it possible to use the outdir of a previously specified
         #   simulation configuration
@@ -175,7 +191,7 @@ class SimTester:
         elif name in self._sim_confs:
             raise ValueError(f"a simulation config called {name!r} already registered")
         elif name != test_name_to_basename(name):
-            raise ValueError("invalide name")
+            raise ValueError("invalid name")
 
         override_params = {} if override_params is None else override_params
 
@@ -226,21 +242,39 @@ class SimTester:
         elif len(self._sim_confs) == 0:
             raise ValueError("no simulations were configured")
 
-        if self._reuse_existing:
-            raise NotImplementedError("reuse-mode isn't supported yet!")
-
         out = {}
         for name, config in self._sim_confs.items():
             out_dir = self._test_dir / name
+            log_file_name = self._test_dir / f"{name}.log"
+            json_file_name = self._test_dir / f"{name}.json"
+            if self._reuse_existing:
+                with open(json_file_name, "r") as f:
+                    duration_ns = json.load(f)["duration_ns"]
+                out[name] = SimResult(
+                    success=True, path=out_dir, duration_ns=duration_ns
+                )
+                continue
+
             if out_dir.exists():
                 shutil.rmtree(out_dir)
             out_dir.mkdir()
+
+            # DO NOT ADD a symlink to ./systest... because that directory contains
+            # conftest.py. this can cause bugs from recursive inclusion of conftest.py
+            # files
+            symlink_targets = [
+                "cholla-tests-data",
+                "src",
+                "examples",
+                "scale_output_files",
+            ]
+            for t in symlink_targets:
+                os.symlink(_CHOLLA_ROOTDIR / t, out_dir / t, target_is_directory=True)
 
             kw = {} if config.override_params is None else config.override_params
             args = self._sim_spec.build_cmd(
                 nproc=config.nproc, param_file=config.param_file, **kw
             )
-            log_file_name = out_dir / "sim.log"
             print(f"executing:\n  {' '.join(args)}\nlogging to: {log_file_name}")
 
             error = None
@@ -262,6 +296,20 @@ class SimTester:
                 except subprocess.TimeoutExpired as e:
                     duration_ns = e.timeout / 1e9
                     error = "simulation timed out"
+
+            # before doing anything else, let's record the the command and its outcome
+            # to json
+            with open(json_file_name, "w") as f:
+                json.dump(
+                    obj={
+                        "cmd": args,
+                        "exec_dir": str(out_dir),
+                        "duration_ns": duration_ns,
+                        "exit_code": tmp_rslt.returncode,
+                        "error": error,
+                    },
+                    fp=f,
+                )
             if error is not None:
                 # I have mixed feelings about directly printing the log
                 # -> for an isolated error, in CI, it makes a lot of sense
@@ -277,7 +325,7 @@ class SimTester:
             # todo: give more thought to reusing simulation outputs:
             # - right now, we aren't reporting stdout (or the path to the file)
             # - (we probably should stop reporting the precise duration)
-            out[name] = SimResult(success=True, path=out_dir, duration_ns=t2 - t1)
+            out[name] = SimResult(success=True, path=out_dir, duration_ns=duration_ns)
         return out
 
     def exec_single_sim(
@@ -307,84 +355,75 @@ class SimTester:
         return self.exec()["single-sim"]
 
 
-def _load_field(snap: os.PathLike, /, field: str | Sequence[str]):
-    # ugh, this is inefficient, but is currently necessary to read simulations with
-    # less than 3 dimensions
-
-    dims = cholla_utils.get_native_root_attributes(snap)["dims"]
-    ndims = int(np.sum(dims > 1))
-
-    if ndims == 3:
-        return cholla_utils.load_field(snap, field)
-
-    # assume that all fields were written to a single output file
-    if isinstance(field, str):
-        field_seq = [field]
-    else:
-        field_seq = field
-
-    field_dict = {}
-    with h5py.File(snap, "r") as f:
-        for field_name in field_seq:
-            tmp = np.array(f[field_name][...])
-            # convert from to native bit ordering
-            if np.issubdtype(tmp.dtype, np.floating):
-                dtype = f"f{np.finfo(tmp.dtype).bits // 8}"
-            else:
-                # we probably need to be more careful in this case
-                dtype = f"i{np.iinfo(tmp.dtype).bits // 8}"
-            field_dict[field_name] = tmp.astype(dtype)
-
-    if field != field_seq:
-        return field_dict[field]
-    return field_dict
-
-
 # Custom assertions
 # -----------------
 
 
 def _get_common_fields(
-    target_path: os.PathLike,
     *,
+    target_path: os.PathLike | None = None,
+    target_fields: Collection[str] | None = None,
     ref_path: os.PathLike | None = None,
     ref_fields: Collection[str] | None = None,
     error_if_diff: bool = True,
+    ignore_fields: Container | None = None,
 ) -> list[str]:
-    """Finds list of common field names"""
-    if ref_path is None and ref_fields is None:
-        raise ValueError("ref_path or ref_fields must be provided")
-    elif (ref_path is not None) and (ref_fields is not None):
-        raise ValueError("ref_path & ref_fields can't both be provided")
-    elif ref_fields is None:
-        ref_path = pathlib.Path(ref_path)
-        if not ref_path.exists():
-            pytest.fail(f"no file at: {ref_path}")
-        ref_fields = cholla_utils.get_native_fields(ref_path)
+    """Finds list of common field names
 
-    target_path = pathlib.Path(target_path)
-    if not target_path.exists():
-        pytest.fail(f"no file at: {target_path}")
-    target_field_list = cholla_utils.get_native_fields(target_path)
+    The caller must specify:
+    - exactly one of `target_path` or `target_fields` AND
+    - exactly one of `ref_path` or `ref_fields`
+    """
+    __tracebackhide__ = True  # <- # Hide traceback for py.test
+
+    # get the collections of fields available for target & ref
+    _triples = [
+        ("target", target_path, target_fields),
+        ("ref", ref_path, ref_fields),
+    ]
+    _tmp = []
+    for arg_prefix, path_arg, fields_arg in _triples:
+        if path_arg is None and fields_arg is None:
+            raise ValueError(
+                f"{arg_prefix}_path or {arg_prefix}_fields must be provided"
+            )
+        elif (path_arg is not None) and (fields_arg is not None):
+            raise ValueError(
+                f"{arg_prefix}_path & {arg_prefix}_fields can't both be provided"
+            )
+        elif fields_arg is None:
+            path_arg = pathlib.Path(path_arg)
+            if not path_arg.exists():
+                pytest.fail(f"no file at: {path_arg}")
+            fields_arg = cholla_utils.get_native_fields(path_arg)
+            if ignore_fields is not None:
+                fields_arg = [e for e in fields_arg if e not in ignore_fields]
+        _tmp.append(fields_arg)
+
+    target_fields, ref_fields = _tmp
 
     common, only_ref = [], []
     for field in ref_fields:
-        if field in target_field_list:
+        if field in target_fields:
             common.append(field)
         else:
             only_ref.append(field)
 
-    if error_if_diff and (only_ref != [] or len(common) != len(target_field_list)):
+    if error_if_diff and (only_ref != [] or len(common) != len(target_fields)):
         only_target = []
-        for elem in target_field_list:
+        for elem in target_fields:
             if elem not in ref_fields:
                 only_target.append(elem)
+        if target_path is None:
+            target_descr = "target_fields"
+        else:
+            target_descr = "fields in {target_path}"
         if ref_path is None:
             ref_descr = "ref fields"
         else:
             ref_descr = f"fields in {ref_path}"
         pytest.fail(
-            f"{ref_descr} (0) differ from fields in {target_path}\n"
+            f"{ref_descr} (0) differ from fields in {target_descr} (1)\n"
             f" -> common fields: {common}\n"
             f" -> only in (0): {only_ref}\n"
             f" -> only in (1): {only_target}"
@@ -398,6 +437,7 @@ def assert_expected_uniform_vals(
     *,
     atol: float = 5.0e-12,
     rtol: float = 0.0,
+    ignore_fields: None | Collection = None,
 ):
     """Checks that the snapshot at the specified path has unified values
 
@@ -406,7 +446,12 @@ def assert_expected_uniform_vals(
     __tracebackhide__ = True  # <- # Hide traceback for pytest
 
     # validate that a snapshot exists at path and that it has expected keys
-    fields = _get_common_fields(path, ref_fields=expected.keys(), error_if_diff=True)
+    fields = _get_common_fields(
+        target_path=path,
+        ref_fields=expected.keys(),
+        error_if_diff=True,
+        ignore_fields=ignore_fields,
+    )
 
     data = cholla_utils.load_field(path, fields)
     for field, val in expected.items():
@@ -437,7 +482,9 @@ def _build_err_msg(
 
 
 def _pretty_err_vec_lines(
-    Linf_errvec: Sequence[float], L1_errvec: Sequence[float], field_list: Sequence[str]
+    Linf_errvec: Sequence[float],
+    L1_errvec: Sequence[float],
+    field_list: Sequence[str] | Sequence[tuple[str, str]],
 ) -> Iterator[str]:
     # Generate nicely-formatted lines showing error vectors & corresponding field names
     # - there's a lot of value to doing this in order to make it easy to parse what
@@ -452,11 +499,21 @@ def _pretty_err_vec_lines(
     # >    ┃...┃    ┃...┃       ┃...┃
     # >    ┗   ┛    ┗   ┛       ┗   ┛
 
+    if len(field_list) > 0 and isinstance(field_list[0], str):
+
+        def fmt_name(arg) -> str:
+            return arg
+    else:
+
+        def fmt_name(arg) -> str:
+            # return ".".join(arg)
+            return str(arg)
+
     # compute the max width for the stringified format of any component in each vector
     widths = {
         "w_Linf": max(len("{:g}".format(float(e))) for e in Linf_errvec),
         "w_L1": max(len("{:g}".format(float(e))) for e in L1_errvec),
-        "w_name": max(len(e) for e in field_list),
+        "w_name": max(len(fmt_name(e)) for e in field_list),
     }
 
     # create kwargs conveying content & for boundary lines (i.e. first & last line)
@@ -469,14 +526,16 @@ def _pretty_err_vec_lines(
     template = (
         "{Linf_descr:s}{braceL}{Linf:{w_Linf}{Linf_kind}}{braceR} "
         "{L1_descr:s}{braceL}{L1:{w_L1}{L1_kind}}{braceR} "
-        "{name_descr:s}{braceL}{name:{w_name}s}{braceR}"
+        "{name_descr:s}{braceL}{name:{w_name}}{braceR}"
     )
 
     halfway = len(field_list) // 2
     yield template.format(braceL="┏", braceR="┓", **bound_kw, **blank_descr)
     for i, (Linf, L1, name) in enumerate(zip(Linf_errvec, L1_errvec, field_list)):
         descr = with_descrs if i == halfway else blank_descr
-        yield template.format(Linf=Linf, L1=L1, name=name, **descr, **content_kw)
+        yield template.format(
+            Linf=Linf, L1=L1, name=fmt_name(name), **descr, **content_kw
+        )
     yield template.format(braceL="┗", braceR="┛", **bound_kw, **blank_descr)
 
 
@@ -522,11 +581,12 @@ class ErrVecReqs:
 
 
 def _check_error_vec(
-    actual_path: os.PathLike,
-    ref_path: os.PathLike,
+    actual_data: Mapping[str, np.ndarray] | Mapping[tuple[str, str], np.ndarray],
+    ref_data: Mapping[str, np.ndarray] | Mapping[tuple[str, str], np.ndarray],
     hdr_prefix: str,
     err_vec_reqs: ErrVecReqs,
     names: tuple[str, str],
+    paths: tuple[os.PathLike | None, os.PathLike | None],
     err_msg: str = "",
 ) -> ErrVecReport:
     # TODO: it would be MUCH more useful for this function to construct and return an
@@ -548,7 +608,9 @@ def _check_error_vec(
     max_Linf_errvec_comp: float = err_vec_reqs.max_Linf_errvec_comp
 
     # it would be nice to slot this into the error-formatting
-    field_list = _get_common_fields(actual_path, ref_path=ref_path, error_if_diff=True)
+    field_list = _get_common_fields(
+        target_fields=actual_data, ref_fields=ref_data, error_if_diff=True
+    )
 
     try:
         field_list.remove("GasEnergy")
@@ -557,16 +619,12 @@ def _check_error_vec(
 
     if len(field_list) == 0:
         msg = _build_err_msg(
-            (actual_path, ref_path),
+            paths,
             err_msg + "\nsnapshots don't have any comparable fields",
             header=header,
             names=names,
         )
         raise AssertionError(msg)
-
-    # load in the fields
-    ref_data = _load_field(ref_path, field_list)
-    actual_data = _load_field(actual_path, field_list)
 
     # construct the Linf_errvec & L1_errvec
     # -------------------------------------
@@ -580,9 +638,7 @@ def _check_error_vec(
             reason = (
                 f'\nshapes {actual.shape}, {ref.shape} mismatch for "{field}" field'
             )
-            msg = _build_err_msg(
-                (actual_path, ref_path), err_msg + reason, header=header, names=names
-            )
+            msg = _build_err_msg(paths, err_msg + reason, header=header, names=names)
             raise AssertionError(msg)
 
         err = np.abs(ref - actual)
@@ -634,7 +690,7 @@ def _check_error_vec(
         lines.extend(_pretty_err_vec_lines(Linf_errvec, L1_errvec, field_list))
         lines.append(f"magnitude of L1-error vector: {L1_errvec_mag!r}")
         msg = _build_err_msg(
-            (actual_path, ref_path),
+            paths,
             err_msg + "\n" + "\n".join(lines),
             header=header,
             names=names,
@@ -697,6 +753,9 @@ def converge_error_test(
         max_L1_errvec_mag=max_L1_errvec_mag, max_Linf_errvec_comp=max_Linf_errvec_comp
     )
 
+    actual_dset = utils_load.load_dset(actual_path)
+    ref_dset = utils_load.load_dset(ref_path)
+
     # I'm not sure we should be making this check
     # -> it feels like we're over-constraining the test
     # -> does it really matter if the number of steps slightly changes if the answers
@@ -715,12 +774,13 @@ def converge_error_test(
             raise AssertionError(msg)
 
     return _check_error_vec(
-        actual_path=actual_path,
-        ref_path=ref_path,
+        actual_data=actual_dset.field_data,
+        ref_data=ref_dset.field_data,
         hdr_prefix=hdr_prefix,
         err_vec_reqs=err_vec_reqs,
         names=names,
         err_msg=err_msg,
+        paths=(actual_path, ref_path),
     )
 
 
@@ -738,7 +798,7 @@ def _ulps_dist(a, b):
             b = b.astype(np.float32)
         itype = np.int32
     else:
-        raise ValueError("neigther a nor b is a float64")
+        raise ValueError("neither a nor b is a float64")
 
     w_finite = np.logical_and(np.isfinite(a), np.isfinite(b))
     # just like the original c++ code, we don't worry about changing signs,
@@ -767,9 +827,9 @@ class ClassicAbsErrReqs:
     # in the original C++, there was a comment that basically said:
     # > [atol] is changed from the default [(1.e-14)] since AMD/Clang
     # > appear to differ from NVIDIA/GCC/XL by roughly 1e-12
-    atol: float = 5.0e-12
+    atol: float = dataclasses.field(default=5.0e-12)
 
-    maxulp: int = 4
+    maxulp: int = dataclasses.field(default=4)
 
     def _prep_err_header(self, hdr_prefix: str) -> str:
         # helper method to prepare the error message header
@@ -781,11 +841,12 @@ class ClassicAbsErrReqs:
 
 
 def _check_classic_abs_err(
-    actual_path: os.PathLike,
-    ref_path: os.PathLike,
+    actual_data: Mapping[str, np.ndarray] | Mapping[tuple[str, str], np.ndarray],
+    ref_data: Mapping[str, np.ndarray] | Mapping[tuple[str, str], np.ndarray],
     hdr_prefix: str,
     err_reqs: ClassicAbsErrReqs,
     names: tuple[str, str],
+    paths: tuple[str, str],
     err_msg: str = "",
 ):
     __tracebackhide__ = True  # <- # Hide traceback for pytest
@@ -794,20 +855,18 @@ def _check_classic_abs_err(
     header = err_reqs._prep_err_header(hdr_prefix)
 
     # it would be nice to slot this into the error-formatting
-    field_list = _get_common_fields(actual_path, ref_path=ref_path, error_if_diff=True)
+    field_list = _get_common_fields(
+        target_fields=actual_data, ref_fields=ref_data, error_if_diff=True
+    )
 
     if len(field_list) == 0:
         msg = _build_err_msg(
-            (actual_path, ref_path),
+            paths,
             err_msg + "\nsnapshots don't have any comparable fields",
             header=header,
             names=names,
         )
         raise AssertionError(msg)
-
-    # load in the fields
-    ref_data = _load_field(ref_path, field_list)
-    actual_data = _load_field(actual_path, field_list)
 
     # todo: consider building a report for all fields rather than just reporting the
     #       issue with the first field that we see
@@ -818,13 +877,14 @@ def _check_classic_abs_err(
             reason = (
                 f'\nshapes {actual.shape}, {ref.shape} mismatch for "{field}" field'
             )
-            msg = _build_err_msg(
-                (actual_path, ref_path), err_msg + reason, header=header, names=names
-            )
+            msg = _build_err_msg(paths, err_msg + reason, header=header, names=names)
             raise AssertionError(msg)
 
         err = np.abs(ref - actual)
-        nulps = _ulps_dist(ref, actual)
+        try:
+            nulps = _ulps_dist(ref, actual)
+        except ValueError:
+            nulps = np.full(err.shape, fill_value=np.inf)
 
         are_unequal = ~np.logical_or(err < err_reqs.atol, nulps <= err_reqs.maxulp)
         num_unequal_elem = int(are_unequal.sum())
@@ -854,7 +914,7 @@ def _check_classic_abs_err(
                 issues.append(f"  {name}: {arr[are_unequal][:_max_shown]}\n")
 
             msg = _build_err_msg(
-                (actual_path, ref_path),
+                paths,
                 err_msg + "\n" + "".join(issues),
                 header=header,
                 names=names,
@@ -862,18 +922,113 @@ def _check_classic_abs_err(
             raise AssertionError(msg)
 
 
+@dataclasses.dataclass
+class SnapSpec:
+    """Represents the snapshot data used in a test"""
+
+    outdir: pathlib.Path
+    snap_idx: int
+    dset_kind: DsetKind
+
+    def __init__(self, outdir: os.PathLike, snap_idx: int, dset_kind: DsetKind):
+        self.outdir = pathlib.Path(outdir)
+        self.snap_idx = int(snap_idx)
+        self.dset_kind = DsetKind(dset_kind)
+
+    # factory methods
+    # -> these provide a user friendly way to specify the kind of snapshot without
+    #    manually specifying the enumeration
+    @classmethod
+    def Field(cls, outdir: os.PathLike, snap_idx: int):
+        return cls(outdir, snap_idx, DsetKind.FIELD)
+
+    @classmethod
+    def Particle(cls, outdir: os.PathLike, snap_idx: int):
+        return cls(outdir, snap_idx, DsetKind.PARTICLE)
+
+    @classmethod
+    def Field_Particle(cls, outdir: os.PathLike, snap_idx: int):
+        return cls(outdir, snap_idx, DsetKind.FIELD | DsetKind.PARTICLE)
+
+    @classmethod
+    def Field_Particle_Grav(cls, outdir: os.PathLike, snap_idx: int):
+        return cls(
+            outdir, snap_idx, DsetKind.FIELD | DsetKind.PARTICLE | DsetKind.GRAVITY
+        )
+
+
+def _infer_path(snap_spec) -> pathlib.Path:
+    possible_dir = snap_spec.outdir / str(snap_spec.snap_idx)
+    dirname = possible_dir if possible_dir.is_dir else snap_spec.outdir
+
+    for ext in ("h5.0", "h5"):
+        path = dirname / f"{snap_spec.snap_idx}.{ext}"
+        if path.exists():
+            return path
+    raise ValueError(f"could not infer path to snap from {snap_spec!r}")
+
+
 def perform_answer_test(
-    actual_path: os.PathLike,
-    ref_path: os.PathLike,
-    expected_step_count: int | None,
+    actual_spec: SnapSpec,
     err_spec: ErrVecReqs | ClassicAbsErrReqs,
+    answertestconf: AnswerTestConf,
+    *,
+    expected_step_count: int | bool = False,
+    legacy_cpp_name: str | None = None,
 ):
+    """
+    This function performs the answer-test
+
+    Among other things, it handles the responsibility of determining the path to the
+    reference file
+
+    Parameters
+    ----------
+    actual_spec
+        ...
+    err_spec
+        An ErrVecReqs object indicates that we perform error vector comparisons
+    answertestconf: AnswerTestConf
+        Specifies answer-testing properties
+    expected_step_count
+        When set to False, the default, no comparison is made. If set to True, the
+        expectation is read from the reference file. Otherwise, it directly specifies
+        the compared value
+    legacy_cpp_name: str, optional
+        Optionally specifies a legacy C++ test name for purposes of loading the answer
+        data associated with that test. If not specified, this function will try to
+        load data from the file associated with the pytest name
+    """
     __tracebackhide__ = True  # <- # Hide traceback for pytest
     names = ("test-sim snap", "fiducial snap")
     hdr_prefix = "test-sim & fiducial snapshots"
 
+    actual_path = _infer_path(actual_spec)
+
+    if legacy_cpp_name is None:
+        # in this case, we may want to work on this more
+        ref_path = answertestconf.base_answer_dir / f"{answertestconf.cur_test_name}.h5"
+    else:
+        ref_path = answertestconf.base_answer_dir / f"{legacy_cpp_name}.h5"
+
+    # eagerly load the data
+    # - In an ideal world, we might lazily load the data as we need it in case we're
+    #   considering a massive simulations
+    # - but, it's probably ok for the sake of testing (realistically, any test dataset
+    #   won't be ridiculously large)
+    actual_dset = utils_load.load_dset(actual_path, dset_kind=actual_spec.dset_kind)
+
+    if legacy_cpp_name and not actual_spec.dset_kind.is_single_kind():
+        # assume that the data has been concatenated into "fiducial file format"
+        ref_dset = utils_load.load_fiducial_file(ref_path)
+    else:
+        ref_dset = utils_load.load_dset(ref_path, dset_kind=actual_spec.dset_kind)
+
+    if isinstance(expected_step_count, bool):
+        expected_step_count = ref_dset.n_step if expected_step_count else None
+
     if expected_step_count is not None:
-        actual_count = cholla_utils.get_native_root_attributes(actual_path)["n_step"][0]
+        actual_count = actual_dset.n_step
         if actual_count != expected_step_count:
             header = err_spec._prep_err_header(hdr_prefix)
             reason = (
@@ -885,19 +1040,37 @@ def perform_answer_test(
             )
             raise AssertionError(msg)
 
+    # now get the mapping of data that we will be comparing
+    # -> based on historical convention, we bundle all of the particle data, field
+    #    data, and gravity data together and make comparisons all at once
+    # -> this choice was presumably made because it was simple
+    #
+    # Particle comparisons almost certainly get handled separately! (I suspect that
+    # the scale of errorrs will be quite different)
+
+    if not actual_spec.dset_kind.contains(DsetKind.PARTICLE):
+        actual_data, ref_data = actual_dset.field_data, ref_dset.field_data
+    elif actual_spec.dset_kind.is_single_kind():
+        actual_data, ref_data = actual_dset.particle_data, ref_dset.particle_data
+    else:
+        actual_data = ChainMap(actual_dset.field_data, actual_dset.particle_data)
+        ref_data = ChainMap(ref_dset.field_data, ref_dset.particle_data)
+
     if isinstance(err_spec, ErrVecReqs):
         _check_error_vec(
-            actual_path=actual_path,
-            ref_path=ref_path,
+            actual_data=actual_data,
+            ref_data=ref_data,
             hdr_prefix=hdr_prefix,
             err_vec_reqs=err_spec,
             names=names,
+            paths=(actual_path, ref_path),
         )
     elif isinstance(err_spec, ClassicAbsErrReqs):
         _check_classic_abs_err(
-            actual_path=actual_path,
-            ref_path=ref_path,
+            actual_data=actual_data,
+            ref_data=ref_data,
             hdr_prefix=hdr_prefix,
             err_reqs=err_spec,
             names=names,
+            paths=(actual_path, ref_path),
         )
