@@ -156,6 +156,7 @@ pipeline
 
                                 # load some env variables
                                 source config/run_tests.sh
+                                setupTests -c gcc -t ${CHOLLA_MAKE_TYPE}
 
                                 # load the python environment
                                 module load python/anaconda3-2020.11
