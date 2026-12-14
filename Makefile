@@ -229,6 +229,7 @@ EXEC := bin/cholla$(SUFFIX)
 # Get the git hash and setup macro to store a string of all the other macros so
 # that they can be written to the save files
 DFLAGS      += -DGIT_HASH=$(shell git rev-parse --verify HEAD)
+DFLAGS      += -DBUILD_PRESET_NAME='$(TYPE)'
 MACRO_FLAGS := -DMACRO_FLAGS='$(DFLAGS)'
 DFLAGS      += $(MACRO_FLAGS)
 

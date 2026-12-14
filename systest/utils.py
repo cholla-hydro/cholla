@@ -30,6 +30,15 @@ class AnswerTestConf:
     cur_test_name: str
 
 
+def _build_leading_args(common_args: list[str], nproc: int) -> list[str]:
+    out = [common_args[0]]
+    for elem in common_args[1:-1]:
+        out.append(elem.format(nproc=nproc))
+    if len(common_args) > 1:
+        out.append(common_args[-1])
+    return out
+
+
 class ChollaSpec:
     """Encodes information about cholla and how to construct a command"""
 
@@ -40,8 +49,6 @@ class ChollaSpec:
         self,
         launcher: str | None,
         cholla_bin: str,
-        build_preset: str,
-        reconstruct_kind: str,
     ):
         # build up common_args
         self._common_args = []
@@ -69,24 +76,34 @@ class ChollaSpec:
         if not os.path.isfile(cholla_bin):
             raise ValueError(f"file not found at cholla_bin path:{cholla_bin}")
         self._common_args.append(os.path.abspath(cholla_bin))
-        self.props = MappingProxyType(
-            {"build_preset": build_preset, "reconstruct_kind": reconstruct_kind}
-        )
+
+        # query the configuration
+        _cmd = _build_leading_args(self._common_args, nproc=1)
+        _cmd.append("--systest-config-json")
+        try:
+            _json_data = subprocess.run(_cmd, check=True, capture_output=True).stdout
+        except subprocess.CalledProcessError:
+            raise ValueError(f"problem calling `{' '.join(_cmd)}`") from None
+        _full_props = json.loads(_json_data)
+
+        try:
+            self.props = MappingProxyType(
+                {k: _full_props[k] for k in ["build_preset", "reconstruct_kind"]}
+            )
+        except KeyError as exc:
+            raise ValueError(
+                f'config json object dumped by cholla binary missing: "{exc.args[0]}"\n'
+                f"-> object dumped by command:\n    {' '.join(_cmd)}\n"
+                f"-> dumped vals:\n    {_full_props}"
+            ) from None
 
     @property
-    def compile_profile(self) -> str:
-        # basic premise: this will eventually help us identify compatible tests
-        # -> we'll dynamically set this from the command line
-        # -> we'll add marks to the tests to denote compatability
-        return "hydro"
+    def build_preset(self) -> str:
+        return self.props["build_preset"]
 
     def build_cmd(self, nproc: int, param_file: str, **override_params) -> list[str]:
         """Build a command that can be passed to subprocess.run"""
-        out = [self._common_args[0]]
-        for elem in self._common_args[1:-1]:
-            out.append(elem.format(nproc=nproc))
-        if len(self._common_args) > 1:
-            out.append(self._common_args[-1])
+        out = _build_leading_args(self._common_args, nproc)
         out.append(param_file)
         # todo: we probably need to be a little more careful about escaping string vals
         out.extend(f"{k}={v!r}" for k, v in override_params.items())

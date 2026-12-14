@@ -168,8 +168,6 @@ pipeline
                                     -v \
                                     --launcher='mpirun;-np;{nproc}' \
                                     --cholla-bin=../bin/cholla.${CHOLLA_MAKE_TYPE}.${CHOLLA_MACHINE} \
-                                    --build-preset=${CHOLLA_MAKE_TYPE} \
-                                    --reconstruct-kind=PLMC \
                                     --answer-dir=../cholla-tests-data/system_tests/
                                 '''
                         }
