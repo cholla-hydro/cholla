@@ -6,6 +6,7 @@ bin/*
 docs/cached_mtimes.json
 src/cholla_config.h
 build
+test-work-dir-*/
 
 # Compiled source #
 ###################

@@ -14,7 +14,6 @@
 #include <sstream>
 #include <string>
 
-#include "../system_tests/system_tester.h"  // provide systemTest class
 #include "../utils/basic_structs.h"
 
 // =============================================================================
@@ -98,11 +97,6 @@ bool nearlyEqualDbl(double const &a, double const &b, double &absoluteDiff, int6
 
 void wrapperEqual(int i, int j, int k, std::string const &dataSetName, double test_value, double fid_value,
                   double fixedEpsilon);
-
-void analyticConstant(system_test::SystemTestRunner testObject, std::string const &dataSetName, double value);
-
-void analyticSine(system_test::SystemTestRunner testObject, std::string const &dataSetName, double constant,
-                  double amplitude, double kx, double ky, double kz, double phase, double tolerance);
 
 // =========================================================================
 /*!
@@ -225,8 +219,3 @@ void inline Check_Interface(reconstruction::InterfaceState const &test_data,
 // Declare the global string variables so everything that imports this file
 // has access to them
 extern testing_utilities::GlobalString globalChollaRoot;
-extern testing_utilities::GlobalString globalChollaBuild;
-extern testing_utilities::GlobalString globalChollaMachine;
-extern testing_utilities::GlobalString globalMpiLauncher;
-extern bool globalRunCholla;
-extern bool globalCompareSystemTestResults;
