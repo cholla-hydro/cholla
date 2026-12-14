@@ -7,10 +7,35 @@ pipeline
         CHOLLA_ROOT           = "${env.WORKSPACE}"
         CHOLLA_MACHINE        = 'crc'
         CHOLLA_LAUNCH_COMMAND = 'mpirun -np'
+
+        VENV_DIR = "${WORKSPACE}/venv-${env.BUILD_NUMBER}"
     }
 
     stages
     {
+        stage('ConfigurePyEnv')
+        {
+            agent
+            {
+                label
+                {
+                    label 'eschneider-ppc-n4'
+                    customWorkspace "${env.JOB_NAME}/ConfiguringPyEnv"
+                }
+            }
+            steps
+            {
+                sh  '''#!/bin/bash -le
+                    # enable tracing mode now that the shell
+                    # configuration has been read
+                    set -x
+                    echo "hello world"
+                    pwd
+                    echo "${VENV_DIR}"
+                    echo "${CHOLLA_ROOT}"
+                    '''
+            }
+        }
         stage('BuildAndTest')
         {
             matrix
@@ -43,6 +68,8 @@ pipeline
                                 # enable tracing mode now that the shell
                                 # configuration has been read
                                 set -x
+
+                                pwd
 
                                 if [ "${CHOLLA_MAKE_TYPE}" = "cosmology" ] ||
                                    [ "${CHOLLA_MAKE_TYPE}" = "mhd" ] ||
