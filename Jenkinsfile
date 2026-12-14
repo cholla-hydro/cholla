@@ -145,9 +145,9 @@ pipeline
                             sh  '''#!/bin/bash -le
                                 source local.env
 
-                                if [ "${RUN_SYSTEST}" -ne 1]; then
+                                if [ "${RUN_SYSTEST}" -ne 1 ]; then
                                   echo "SKIPPING STEP!"
-                                  echo "(build-type doesn't have system tests)
+                                  echo "(build-type doesn't have system tests)"
                                   exit 0
                                 fi
 
@@ -185,9 +185,9 @@ pipeline
                             sh  '''#!/bin/bash -le
                                 source local.env
 
-                                if [ "${RUN_SYSTEST}" -ne 1]; then
+                                if [ "${RUN_SYSTEST}" -ne 1 ]; then
                                   echo "SKIPPING STEP!"
-                                  echo "(build-type doesn't have system tests)
+                                  echo "(build-type doesn't have system tests)"
                                   exit 0
                                 fi
 
