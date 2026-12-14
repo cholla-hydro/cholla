@@ -57,8 +57,7 @@ pipeline
 
                             // record the result to an environment variable
                             script {
-                                env.RUN_SYSTEST = \
-                                    sh(script: 'cat TMP', returnStdout: true).trim()
+                                env.RUN_SYSTEST = sh(script: 'cat TMP', returnStdout: true).trim()
                             }
 
                             // delete the temporary file
