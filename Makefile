@@ -75,9 +75,9 @@ ifeq ($(ADD_TEST_FLAGS), yes)
   COMMON_COMPILEFLAGS += -isystem $(GOOGLETEST_ROOT)/include
 else
   # This isn't a test build so clear out testing related files
-  CPPFILES := $(filter-out src/system_tests/% %_tests.cpp,$(CPPFILES))
+  CPPFILES := $(filter-out %_tests.cpp,$(CPPFILES))
   CPPFILES := $(filter-out src/utils/testing_utilities.cpp,$(CPPFILES))
-  GPUFILES := $(filter-out src/system_tests/% %_tests.cu,$(GPUFILES))
+  GPUFILES := $(filter-out %_tests.cu,$(GPUFILES))
 endif
 
 ifeq ($(COVERAGE), true)
