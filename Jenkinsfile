@@ -145,15 +145,15 @@ pipeline
                             sh  '''#!/bin/bash -le
                                 source local.env
 
-                                if [ "${RUN_SYSTEST}" -ne 1 ]; then
+                                # enable tracing mode now that the shell
+                                # configuration has been read
+                                set -x
+
+                                if [ "${RUN_SYSTEST}" != "1" ]; then
                                   echo "SKIPPING STEP!"
                                   echo "(build-type doesn't have system tests)"
                                   exit 0
                                 fi
-
-                                # enable tracing mode now that the shell
-                                # configuration has been read
-                                set -x
 
                                 # load conda module
                                 module load python/anaconda3-2020.11
@@ -185,15 +185,15 @@ pipeline
                             sh  '''#!/bin/bash -le
                                 source local.env
 
-                                if [ "${RUN_SYSTEST}" -ne 1 ]; then
+                                # enable tracing mode now that the shell
+                                # configuration has been read
+                                set -x
+
+                                if [ "${RUN_SYSTEST}" != "1" ]; then
                                   echo "SKIPPING STEP!"
                                   echo "(build-type doesn't have system tests)"
                                   exit 0
                                 fi
-
-                                # enable tracing mode now that the shell
-                                # configuration has been read
-                                set -x
 
                                 # load the python environment
                                 module load python/anaconda3-2020.11
