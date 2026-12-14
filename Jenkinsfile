@@ -35,50 +35,44 @@ pipeline
 
                 stages
                 {
-                    stage('Determine if system tests will be run')
-                    {
+                    stage('create a local.env') {
+                        // create file named local.env that we can source
+                        // in subsequent stages
+                        // -> an earlier version of this step tried to set an
+                        //    environment variable tracked by Jenkins, but it
+                        //    turns an entire Jenkins pipeline execution shares
+                        //    environment variable values
                         steps {
-                            // temporarily log to a file named TMP whether
-                            // we'll run system test
                             sh  '''#!/bin/bash -le
-                                # enable tracing mode now that the shell
-                                # configuration has been read
-                                set -x
+                                touch local.env
+                                echo "source config/run_tests.sh" >> local.env
+
+                                echo "setupTests -c gcc -t ${CHOLLA_MAKE_TYPE}" >> local.env
+
 
                                 if [ "${CHOLLA_MAKE_TYPE}" = "cosmology" ] ||
                                    [ "${CHOLLA_MAKE_TYPE}" = "mhd" ] ||
                                    [ "${CHOLLA_MAKE_TYPE}" = "hydro" ] ||
                                    [ "${CHOLLA_MAKE_TYPE}" = "gravity" ]; then
-                                    echo "1" > TMP
+                                    echo "export RUN_SYSTEST=1" >> local.env
                                 else
-                                    echo "0" > TMP
+                                    echo "export RUN_SYSTEST=0" >> local.env
                                 fi
                                 '''
-
-                            // record the result to an environment variable
-                            script {
-                                env.RUN_SYSTEST = sh(script: 'cat TMP', returnStdout: true).trim()
-                            }
-
-                            // delete the temporary file
-                            sh "rm TMP"
                         }
                     }
-                    stage('Clone Repo Cholla')
+                    stage('Clone Submodule')
                     {
                         steps
                         {
                             sh  '''#!/bin/bash -le
+                                source local.env
+
                                 # enable tracing mode now that the shell
                                 # configuration has been read
                                 set -x
 
-                                echo "run_systest: ${RUN_SYSTEST}"
-
-                                if [ "${CHOLLA_MAKE_TYPE}" = "cosmology" ] ||
-                                   [ "${CHOLLA_MAKE_TYPE}" = "mhd" ] ||
-                                   [ "${CHOLLA_MAKE_TYPE}" = "hydro" ] ||
-                                   [ "${CHOLLA_MAKE_TYPE}" = "gravity" ]; then
+                                if [ "${RUN_SYSTEST}" = 1]; then
                                     ./tools/ci-setup-submodule.py \
                                        --color \
                                        --fallback-manual-lfs-download
@@ -144,11 +138,19 @@ pipeline
                             }
                         }
                     }
-                    stage('Prepare for systems test')
+                    stage('Prepare python env for systems test')
                     {
                         steps
                         {
                             sh  '''#!/bin/bash -le
+                                source local.env
+
+                                if [ "${RUN_SYSTEST}" -ne 1]; then
+                                  echo "SKIPPING STEP!"
+                                  echo "(build-type doesn't have system tests)
+                                  exit 0
+                                fi
+
                                 # enable tracing mode now that the shell
                                 # configuration has been read
                                 set -x
@@ -181,13 +183,17 @@ pipeline
                         steps
                         {
                             sh  '''#!/bin/bash -le
+                                source local.env
+
+                                if [ "${RUN_SYSTEST}" -ne 1]; then
+                                  echo "SKIPPING STEP!"
+                                  echo "(build-type doesn't have system tests)
+                                  exit 0
+                                fi
+
                                 # enable tracing mode now that the shell
                                 # configuration has been read
                                 set -x
-
-                                # load some env variables
-                                source config/run_tests.sh
-                                setupTests -c gcc -t ${CHOLLA_MAKE_TYPE}
 
                                 # load the python environment
                                 module load python/anaconda3-2020.11
