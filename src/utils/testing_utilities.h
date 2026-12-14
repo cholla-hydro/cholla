@@ -219,8 +219,3 @@ void inline Check_Interface(reconstruction::InterfaceState const &test_data,
 // Declare the global string variables so everything that imports this file
 // has access to them
 extern testing_utilities::GlobalString globalChollaRoot;
-extern testing_utilities::GlobalString globalChollaBuild;
-extern testing_utilities::GlobalString globalChollaMachine;
-extern testing_utilities::GlobalString globalMpiLauncher;
-extern bool globalRunCholla;
-extern bool globalCompareSystemTestResults;

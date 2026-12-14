@@ -19,11 +19,6 @@
 
 /// This is the global variable to store the path to the root of Cholla
 testing_utilities::GlobalString globalChollaRoot;
-testing_utilities::GlobalString globalChollaBuild;
-testing_utilities::GlobalString globalChollaMachine;
-testing_utilities::GlobalString globalMpiLauncher;
-bool globalRunCholla;
-bool globalCompareSystemTestResults;
 
 /*!
  * \brief Class for parsing input flags. Modified from
@@ -120,16 +115,6 @@ int main(int argc, char **argv)
   // Initialize global variables
   InputParser input(argc, argv);
   globalChollaRoot.init(input.Get_Cmd_Option("--cholla-root"));
-  globalChollaBuild.init(input.Get_Cmd_Option("--build-type"));
-  globalChollaMachine.init(input.Get_Cmd_Option("--machine"));
-  if (input.Cmd_Option_Exists("--mpi-launcher")) {
-    globalMpiLauncher.init(input.Get_Cmd_Option("--mpi-launcher"));
-  } else {
-    globalMpiLauncher.init("mpirun -np");
-  }
-
-  globalRunCholla                = not input.Cmd_Option_Exists("--runCholla=false");
-  globalCompareSystemTestResults = not input.Cmd_Option_Exists("--compareSystemTestResults=false");
 
   // Run test and return result
   return RUN_ALL_TESTS();
