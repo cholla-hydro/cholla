@@ -1,22 +1,14 @@
 import math
 import dataclasses
 from enum import auto, Enum
-import os
-import pathlib
 
 import numpy as np
 import pytest
 
-from utils import (
-    SimTester,
-    converge_error_test,
-    ErrVecReqs,
-)
+from utils import SimTester, converge_error_test, ErrVecReqs, systest_inputfile_dir
 
 
-# TODO: come up with a better solution (for this stuff)
-_TMP = pathlib.Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-_ROOT = _TMP / "src" / "system_tests" / "input_files"
+_ROOT = systest_inputfile_dir() / "legacy_cpp_inputs"
 
 
 class LinWaveKind(Enum):

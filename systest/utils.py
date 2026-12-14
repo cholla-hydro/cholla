@@ -22,6 +22,12 @@ _CHOLLA_ROOTDIR = pathlib.Path(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )
 
+_SYSTEST_INPUTDIR = _CHOLLA_ROOTDIR / "systest" / "input"
+
+
+def systest_inputfile_dir() -> pathlib.Path:
+    return _SYSTEST_INPUTDIR
+
 
 @dataclasses.dataclass(frozen=True)
 class AnswerTestConf:
@@ -272,13 +278,15 @@ class SimTester:
                 )
                 continue
 
+            # remove artifacts from prior runs (if they already exist)
+            log_file_name.unlink(missing_ok=True)
+            json_file_name.unlink(missing_ok=True)
             if out_dir.exists():
                 shutil.rmtree(out_dir)
             out_dir.mkdir()
 
-            # DO NOT ADD a symlink to ./systest... because that directory contains
-            # conftest.py. this can cause bugs from recursive inclusion of conftest.py
-            # files
+            # make symlinks so that this looks just we're executing tests in the src
+            # directory
             symlink_targets = [
                 "cholla-tests-data",
                 "src",
@@ -287,6 +295,16 @@ class SimTester:
             ]
             for t in symlink_targets:
                 os.symlink(_CHOLLA_ROOTDIR / t, out_dir / t, target_is_directory=True)
+
+            # DO NOT ADD a symlink to ./systest... It causes annoying bugs from
+            # recursive inclusion of conftest.py files
+            tmp = out_dir / "systest"
+            tmp.mkdir()
+            os.symlink(
+                _CHOLLA_ROOTDIR / "systest" / "input",
+                tmp / "input",
+                target_is_directory=True,
+            )
 
             kw = {} if config.override_params is None else config.override_params
             args = self._sim_spec.build_cmd(

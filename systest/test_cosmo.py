@@ -1,13 +1,16 @@
-import os
-import pathlib
-
-from utils import AnswerTestConf, ErrVecReqs, SimTester, perform_answer_test, SnapSpec
+from utils import (
+    AnswerTestConf,
+    ErrVecReqs,
+    SimTester,
+    perform_answer_test,
+    SnapSpec,
+    systest_inputfile_dir,
+)
 
 import pytest
 
-# TODO: come up with a better solution (for this stuff)
-_TMP = pathlib.Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-_ROOT = _TMP / "src" / "system_tests" / "input_files"
+
+_ROOT = systest_inputfile_dir() / "legacy_cpp_inputs"
 
 
 @pytest.mark.bpreset_cosmology

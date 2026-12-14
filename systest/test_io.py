@@ -2,13 +2,13 @@ import cholla_utils
 import numpy as np
 import pytest
 
-from utils import SimTester
+from utils import SimTester, systest_inputfile_dir
 
 
 @pytest.mark.bpreset_hydro
 @pytest.mark.bpreset_mhd
 def test_restart(simtester: SimTester):
-    param_file = "input/simple_sound_wave_restart.txt"
+    param_file = systest_inputfile_dir() / "simple_sound_wave_restart.txt"
     simtester.configure_sim(name="initial-run", nproc=1, param_file=param_file)
     simtester.configure_sim(
         name="restarted-run",

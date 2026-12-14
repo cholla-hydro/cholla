@@ -1,4 +1,3 @@
-import os
 import pathlib
 
 import pytest
@@ -10,12 +9,10 @@ from utils import (
     perform_answer_test,
     SimTester,
     SnapSpec,
+    systest_inputfile_dir,
 )
 
-
-# TODO: come up with a better solution (for this stuff)
-_TMP = pathlib.Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-_ROOT = _TMP / "src" / "system_tests" / "input_files"
+_ROOT = systest_inputfile_dir() / "legacy_cpp_inputs"
 _TEMPLATE = "tMHDSYSTEMParameterizedMpi_{id}CorrectInputExpectCorrectOutput{ext}"
 
 
