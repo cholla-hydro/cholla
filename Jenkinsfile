@@ -7,35 +7,10 @@ pipeline
         CHOLLA_ROOT           = "${env.WORKSPACE}"
         CHOLLA_MACHINE        = 'crc'
         CHOLLA_LAUNCH_COMMAND = 'mpirun -np'
-
-        VENV_DIR = "${WORKSPACE}/venv-${env.BUILD_NUMBER}"
     }
 
     stages
     {
-        stage('ConfigurePyEnv')
-        {
-            agent
-            {
-                label
-                {
-                    label 'eschneider-ppc-n4'
-                    customWorkspace "${env.JOB_NAME}/ConfiguringPyEnv"
-                }
-            }
-            steps
-            {
-                sh  '''#!/bin/bash -le
-                    # enable tracing mode now that the shell
-                    # configuration has been read
-                    set -x
-                    echo "hello world"
-                    pwd
-                    echo "${VENV_DIR}"
-                    echo "${CHOLLA_ROOT}"
-                    '''
-            }
-        }
         stage('BuildAndTest')
         {
             matrix
@@ -60,6 +35,36 @@ pipeline
 
                 stages
                 {
+                    stage('Determine if system tests will be run')
+                    {
+                        steps {
+                            // temporarily log to a file named TMP whether
+                            // we'll run system test
+                            sh  '''#!/bin/bash -le
+                                # enable tracing mode now that the shell
+                                # configuration has been read
+                                set -x
+
+                                if [ "${CHOLLA_MAKE_TYPE}" = "cosmology" ] ||
+                                   [ "${CHOLLA_MAKE_TYPE}" = "mhd" ] ||
+                                   [ "${CHOLLA_MAKE_TYPE}" = "hydro" ] ||
+                                   [ "${CHOLLA_MAKE_TYPE}" = "gravity" ]; then
+                                    echo "1" > TMP
+                                else
+                                    echo "0" > TMP
+                                fi
+                                '''
+
+                            // record the result to an environment variable
+                            script {
+                                env.RUN_SYSTEST = \
+                                    sh(script: 'cat TMP', returnStdout: true).trim()
+                            }
+
+                            // delete the temporary file
+                            sh "rm TMP"
+                        }
+                    }
                     stage('Clone Repo Cholla')
                     {
                         steps
@@ -69,7 +74,7 @@ pipeline
                                 # configuration has been read
                                 set -x
 
-                                pwd
+                                echo "run_systest: ${RUN_SYSTEST}"
 
                                 if [ "${CHOLLA_MAKE_TYPE}" = "cosmology" ] ||
                                    [ "${CHOLLA_MAKE_TYPE}" = "mhd" ] ||
