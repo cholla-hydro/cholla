@@ -44,24 +44,25 @@ static void print_systest_config_json_()
 {
   const char* recon;
 #if defined(PCM)
-  recon = "\"reconstruct_kind\": \"PCM\"";
+  recon = R"("reconstruct_kind": "PCM")";
 #elif defined(PLMC)
-  recon = "\"reconstruct_kind\": \"PLMC\"";
+  recon = R"("reconstruct_kind": "PLMC")";
 #elif defined(PLMP)
-  recon = "\"reconstruct_kind\": \"PLMP\"";
+  recon = R"("reconstruct_kind": "PLMP")";
 #elif defined(PPMC)
-  recon = "\"reconstruct_kind\": \"PPMC\"";
+  recon = R"("reconstruct_kind": "PPMC")";
 #elif defined(PPMP)
-  recon = "\"reconstruct_kind\": \"PPMP\"";
+  recon = R"("reconstruct_kind": "PPMP")";
 #else
-  recon = "\"reconstruct_kind\": null";
+  recon = R"("reconstruct_kind": null)";
 #endif
 
   // reminder: a trailing comma is forbidden before the closing brace
   std::ostringstream stream;
   stream << "{\n"
-         << "  \"build_preset\": \"" << BUILD_PRESET_NAME << "\",\n"
-         << "  " << recon << "\n"
+         << "  "
+         << R"("build_preset": )" << '"' << BUILD_PRESET_NAME << '"' << ",\n"
+         << "  " << recon << '\n'
          << '}';
 
   std::string s = stream.str();
