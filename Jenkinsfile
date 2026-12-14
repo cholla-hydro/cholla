@@ -113,6 +113,67 @@ pipeline
                             }
                         }
                     }
+                    stage('Prepare for systems test')
+                    {
+                        steps
+                        {
+                            sh  '''#!/bin/bash -le
+                                # enable tracing mode now that the shell
+                                # configuration has been read
+                                set -x
+
+                                # load conda module
+                                module load python/anaconda3-2020.11
+
+                                # install python 3.11 in a subdirectory
+                                # -> it's important we install h5py, which will
+                                #    install a copy of hdf5. For reference, the
+                                #    cluster's hdf5 library on the ppc nodes seems
+                                #    to be incompatible with h5py
+                                conda create \
+                                    --yes \
+                                    --prefix=./py311_env \
+                                    python=3.11 h5py pip>=25.1
+
+                                source activate ./py311_env
+
+                                # finish installation
+                                # -> we are installing the local cholla_utils
+                                #    package AND its cholla-systests dependency
+                                #    group (specifies extra dependencies)
+                                python -m pip install --group=cholla-systests .
+                                '''
+                        }
+                    }
+                    stage('Execute systems test')
+                    {
+                        steps
+                        {
+                            sh  '''#!/bin/bash -le
+                                # enable tracing mode now that the shell
+                                # configuration has been read
+                                set -x
+
+                                # load some env variables
+                                source config/run_tests.sh
+
+                                # load the python environment
+                                module load python/anaconda3-2020.11
+                                source activate ./py311_env
+
+                                cd ./systest
+
+                                # TODO: we need to stop hardcoding PLMC reconstruction
+                                python -m pytest \
+                                    -v \
+                                    --launcher='mpirun;-np;{nproc}' \
+                                    --cholla-bin=../bin/cholla.${CHOLLA_MAKE_TYPE}.${CHOLLA_MACHINE} \
+                                    --build-preset=${CHOLLA_MAKE_TYPE} \
+                                    --reconstruct-kind=PLMC \
+                                    --answer-dir=../cholla-tests-data/system_tests/
+                                '''
+                        }
+                    }
                 }
             }
         }

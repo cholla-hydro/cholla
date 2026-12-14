@@ -40,6 +40,10 @@ dev = [
     {include-group = 'test'}
 ]
 
+# this dependency group aggregates additional dependencies needed to run
+# cholla's systests
+cholla-systests = ['pytest']
+
 # specify information that directly configures the hatchling "build-backend"
 # (we define what a build-backend is up above)
 [tool.hatch.build.targets.sdist]
