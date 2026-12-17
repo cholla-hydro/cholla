@@ -356,16 +356,16 @@ Parameters::Parameters(ParameterMap &pmap)
   // it turns out that Init_redshift is only needed for special test-problems
   // -> it commonly isn't given a value.
   // -> Since it never had a default value before, we have it fall back to an obviously wrong value
-  parms->Init_redshift = pmap.value_or("Init_redshift", -1.0);
-  parms->H0            = pmap.value<double>("H0");
-  parms->Omega_M       = pmap.value<double>("Omega_M");
-  parms->Omega_L       = pmap.value<double>("Omega_L");
-  parms->Omega_b       = pmap.value<double>("Omega_b");
-  parms->Omega_R       = pmap.value_or("Omega_R", 0.0);
-  parms->T_init        = pmap.value_or("T_init", -1.0);
-  parms->w0            = pmap.value_or("w0", -1.0);
-  parms->wa            = pmap.value_or("wa", 0.0);
-  parms->cosmoics_seed = pmap.value_or("cosmoics_seed", 1337);
+  parms->Init_redshift  = pmap.value_or("Init_redshift", -1.0);
+  parms->H0             = pmap.value<double>("H0");
+  parms->Omega_M        = pmap.value<double>("Omega_M");
+  parms->Omega_L        = pmap.value<double>("Omega_L");
+  parms->Omega_b        = pmap.value<double>("Omega_b");
+  parms->Omega_R        = pmap.value_or("Omega_R", 0.0);
+  parms->T_init         = pmap.value_or("T_init", -1.0);
+  parms->w0             = pmap.value_or("w0", -1.0);
+  parms->wa             = pmap.value_or("wa", 0.0);
+  parms->cosmo_ics_seed = pmap.value_or("cosmo_ics_seed", 1337);
   // Hydrogen, Helium ionization fractions and helium mass fraction
   parms->YHe           = pmap.value_or("YHe", 0.24);
   parms->xHp_ion_init  = pmap.value_or("xHp_ion_init", 0.0);
@@ -400,9 +400,9 @@ Parameters::Parameters(ParameterMap &pmap)
   // -> previously, there weren't any defaults
 #ifdef ANALYSIS
   Load_String_Param_Into_Char_Buffer(pmap, "analysis_scale_outputs_file", parms->analysis_scale_outputs_file, "");
-  Load_String_Param_Into_Char_Buffer(pmap, "analysisdir", parms->analysis_scale_outputs_file, "");
-  parms->lya_skewers_stride = pmap.value_or("lya_skewers_stride", 0);
-  parms->lya_Pk_d_log_k     = pmap.value_or("lya_Pk_d_log_k", 0.0);
+  Load_String_Param_Into_Char_Buffer(pmap, "analysisdir", parms->analysisdir, "");
+  parms->lya_skewers_stride = pmap.value_or("lya_skewers_stride", 8);
+  parms->lya_Pk_d_log_k     = pmap.value_or("lya_Pk_d_log_k", 0.1);
   #ifdef OUTPUT_SKEWERS
   Load_String_Param_Into_Char_Buffer(pmap, "skewersdir", parms->skewersdir, nullptr);
   #endif
