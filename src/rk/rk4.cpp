@@ -3,6 +3,7 @@
 #include <stdio.h>
 
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <vector>
 
