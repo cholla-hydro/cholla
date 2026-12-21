@@ -27,7 +27,7 @@ Omega_b=0.0497
 temperature_floor=1e-3
 density_floor=1e-5
 #Outputs file
-scale_outputs_file="./src/system_tests/input_files/tCOSMOLOGYSYSTEM50Mpc_CorrectInputExpectCorrectOutput_a_values.txt"
+scale_outputs_file="./systest/input/legacy_cpp_inputs/tCOSMOLOGYSYSTEM50Mpc_CorrectInputExpectCorrectOutput_a_values.txt"
 # domain properties
 xmin=0.0
 ymin=0.0

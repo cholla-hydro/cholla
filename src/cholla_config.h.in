@@ -17,6 +17,7 @@
 
 #define GIT_HASH "@GIT_HASH@"
 #define MACRO_FLAGS "@MACRO_FLAGS@"
+#define BUILD_PRESET_NAME "@BUILD_PRESET_NAME@"
 
 // sets the precision of REAL
 #define PRECISION @PRECISION@
@@ -60,6 +61,9 @@
 #configurefile_define PLMP
 #configurefile_define PPMC
 #configurefile_define PPMP
+#if (defined(PCM) + defined(PLMC) + defined(PLMP) + defined(PPMC) + defined(PPMP)) > 1
+#error "too many reconstruction choices are defined!"
+#endif
 
 // reconstruction parameter:
 #configurefile_define CTU

@@ -11,6 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <sstream>
+
 #include "cooling/chemistry.h"
 #include "global/global.h"
 #include "grid/grid3D.h"
@@ -33,6 +35,39 @@
 #endif  // MHD
 
 #include "grid/grid_enum.h"
+
+// this routine is intended to help us run system-tests
+// -> Basically we print out a json object with important/useful metadata for the
+//    system test.
+// -> the contents of this json object can change at ANY time
+static void print_systest_config_json_()
+{
+  const char* recon;
+#if defined(PCM)
+  recon = R"("reconstruct_kind": "PCM")";
+#elif defined(PLMC)
+  recon = R"("reconstruct_kind": "PLMC")";
+#elif defined(PLMP)
+  recon = R"("reconstruct_kind": "PLMP")";
+#elif defined(PPMC)
+  recon = R"("reconstruct_kind": "PPMC")";
+#elif defined(PPMP)
+  recon = R"("reconstruct_kind": "PPMP")";
+#else
+  recon = R"("reconstruct_kind": null)";
+#endif
+
+  // reminder: a trailing comma is forbidden before the closing brace
+  std::ostringstream stream;
+  stream << "{\n"
+         << "  "
+         << R"("build_preset": )" << '"' << BUILD_PRESET_NAME << '"' << ",\n"
+         << "  " << recon << '\n'
+         << '}';
+
+  std::string s = stream.str();
+  chprintf("%s\n", s.c_str());
+}
 
 int main(int argc, char* argv[])
 {
@@ -75,6 +110,15 @@ int main(int argc, char* argv[])
     chprintf("Git Commit Hash = %s\n", GIT_HASH);
     chprintf("Macro Flags     = %s\n", MACRO_FLAGS);
     chexit(-1);
+  } else if ((argc == 2) && (strcmp(argv[1], "--systest-config-json") == 0)) {
+    // this snippet of logic is intended to help with system tests
+    print_systest_config_json_();
+
+#ifdef MPI_CHOLLA
+    MPI_Finalize();
+#endif /*MPI_CHOLLA*/
+
+    return 0;
   }
 
   const char* param_file = argv[1];
